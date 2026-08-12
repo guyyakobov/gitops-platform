@@ -29,7 +29,7 @@ spec:
       name: '{{ .path.basename }}-prod-{{ index .metadata.labels "region" }}'
       labels:
         environment: prod
-        service: '{{ .path.basename }}'
+        app: '{{ .path.basename }}'
         region: '{{ index .metadata.labels "region" }}'
     spec:
       project: default

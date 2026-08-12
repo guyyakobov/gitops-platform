@@ -1,7 +1,7 @@
 on:
   workflow_call:
     inputs:
-      service:
+      app:
         required: true
         type: string
       strategy:
@@ -21,7 +21,7 @@ jobs:
       id-token: write
     defaults:
       run:
-        working-directory: helm/charts/${{ inputs.service }}
+        working-directory: helm/charts/${{ inputs.app }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -85,7 +85,7 @@ jobs:
               --dry-run=client -o yaml | kubectl apply -f -
           fi
           helm dependency update
-          helm template "${{ inputs.service }}" . \
+          helm template "${{ inputs.app }}" . \
             -f ../../common-values/values.yaml \
             -f ../../common-values/values-dev.yaml \
             -f ../../common-values/values-preview.yaml \
@@ -95,7 +95,7 @@ jobs:
             --set image.tag="$SHORT_SHA" \
             | kubectl apply -n "$NAMESPACE" -f -
 
-          kubectl rollout status deployment/${{ inputs.service }} \
+          kubectl rollout status deployment/${{ inputs.app }} \
             -n "$NAMESPACE" \
             --timeout=5m
 
@@ -105,13 +105,13 @@ jobs:
           if [[ "${{ inputs.strategy }}" == "isolated-dev" ]]; then
             kubectl delete namespace "$NAMESPACE" --ignore-not-found
           else
-            helm template "${{ inputs.service }}" . \
+            helm template "${{ inputs.app }}" . \
               -f ../../common-values/values.yaml \
               -f ../../common-values/values-dev.yaml \
               -f values.yaml \
               -f values-dev.yaml \
               | kubectl apply -n "$NAMESPACE" -f -
 
-            kubectl rollout status deployment/${{ inputs.service }} \
+            kubectl rollout status deployment/${{ inputs.app }} \
               -n "$NAMESPACE" \
               --timeout=5m

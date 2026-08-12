@@ -1,7 +1,7 @@
 on:
   workflow_call:
     inputs:
-      service:
+      app:
         required: true
         type: string
       environment:
@@ -17,7 +17,7 @@ jobs:
       id-token: 'write'
     defaults:
       run:
-        working-directory: helm/charts/${{ inputs.service }}
+        working-directory: helm/charts/${{ inputs.app }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -36,17 +36,17 @@ jobs:
       - name: promote image to ${{ inputs.environment }} in the registry
         run: |
           MANIFEST=$(aws ecr batch-get-image \
-            --repository-name "${{ inputs.service }}" \
+            --repository-name "${{ inputs.app }}" \
             --image-ids imageTag=$SHORT_SHA \
             --query 'images[0].imageManifest' \
             --output text)
           aws ecr put-image \
-            --repository-name "${{ inputs.service }}" \
+            --repository-name "${{ inputs.app }}" \
             --image-tag "${{inputs.environment}}" \
             --image-manifest "$MANIFEST"
           if [[ "${{inputs.environment}}" == "prod" ]]; then
             aws ecr put-image \
-              --repository-name "${{ inputs.service }}" \
+              --repository-name "${{ inputs.app }}" \
               --image-tag "${{inputs.environment}}-$SHORT_SHA" \
               --image-manifest "$MANIFEST"
           fi  
@@ -60,7 +60,7 @@ jobs:
         uses: mikefarah/yq@v4
         with:
           cmd: |
-            cd helm/charts/${{ inputs.service }}
+            cd helm/charts/${{ inputs.app }}
             yq -i '.image.tag = env(SHORT_SHA)' values-${{ inputs.environment }}.yaml
 
       - name: Commit and push changes

@@ -58,7 +58,7 @@ jobs:
       contents: read
     defaults:
       run:
-        working-directory: helm/charts/${{ matrix.service }}
+        working-directory: helm/charts/${{ matrix.app }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -89,7 +89,7 @@ jobs:
 
       - name: Validate Kubernetes manifests
         run: |
-          helm template ${{ matrix.service }} . \
+          helm template ${{ matrix.app }} . \
             -f ../../common-values/values.yaml \
             -f ../../common-values/values-${{ matrix.environment }}.yaml \
             -f values.yaml \
@@ -109,6 +109,6 @@ jobs:
         include: ${{ fromJSON(needs.changes.outputs.matrix) }}
     uses: ./.github/workflows/reusable-sync.yml
     with:
-      service: ${{ matrix.service }}
+      app: ${{ matrix.app }}
       environment: ${{ matrix.environment }}
     secrets: inherit

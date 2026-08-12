@@ -28,7 +28,7 @@ spec:
       labels:
         system: '{{ .system }}'
         environment: '{{ .env }}'
-        service: '{{ .path.basename }}'
+        app: '{{ .path.basename }}'
     spec:
       project: default
       source:

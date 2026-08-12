@@ -1,7 +1,7 @@
 on:
   workflow_call:
     inputs:
-      service:
+      app:
         required: true
         type: string
       node-version:
@@ -26,7 +26,7 @@ jobs:
       pull-requests: read
     defaults:
       run:
-        working-directory: services/${{ inputs.service }}
+        working-directory: apps/${{ inputs.app }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -48,10 +48,10 @@ jobs:
         with:
           filters: |
             node:
-              - added|modified: 'services/${{ inputs.service }}/**/*.js'
-              - added|modified: 'services/${{ inputs.service }}/**/*.jsx'
-              - added|modified: 'services/${{ inputs.service }}/**/*.ts'
-              - added|modified: 'services/${{ inputs.service }}/**/*.tsx'
+              - added|modified: 'apps/${{ inputs.app }}/**/*.js'
+              - added|modified: 'apps/${{ inputs.app }}/**/*.jsx'
+              - added|modified: 'apps/${{ inputs.app }}/**/*.ts'
+              - added|modified: 'apps/${{ inputs.app }}/**/*.tsx'
 
       - name: Set up Node.js
         if: steps.changes.outputs.node == 'true'
@@ -70,9 +70,9 @@ jobs:
           node-version: ${{ inputs.node-version }}
           cache: ${{ inputs.package-manager }}
           cache-dependency-path: |
-            services/${{ inputs.service }}/package-lock.json
-            services/${{ inputs.service }}/pnpm-lock.yaml
-            services/${{ inputs.service }}/yarn.lock
+            apps/${{ inputs.app }}/package-lock.json
+            apps/${{ inputs.app }}/pnpm-lock.yaml
+            apps/${{ inputs.app }}/yarn.lock
 
       - name: Install dependencies
         if: steps.changes.outputs.node == 'true'
@@ -104,7 +104,7 @@ jobs:
       pull-requests: read
     defaults:
       run:
-        working-directory: services/${{ inputs.service }}
+        working-directory: apps/${{ inputs.app }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -126,14 +126,14 @@ jobs:
         with:
           filters: |
             node:
-              - added|modified: 'services/${{ inputs.service }}/**/*.js'
-              - added|modified: 'services/${{ inputs.service }}/**/*.jsx'
-              - added|modified: 'services/${{ inputs.service }}/**/*.ts'
-              - added|modified: 'services/${{ inputs.service }}/**/*.tsx'
-              - added|modified: 'services/${{ inputs.service }}/package.json'
-              - added|modified: 'services/${{ inputs.service }}/package-lock.json'
-              - added|modified: 'services/${{ inputs.service }}/pnpm-lock.yaml'
-              - added|modified: 'services/${{ inputs.service }}/yarn.lock'
+              - added|modified: 'apps/${{ inputs.app }}/**/*.js'
+              - added|modified: 'apps/${{ inputs.app }}/**/*.jsx'
+              - added|modified: 'apps/${{ inputs.app }}/**/*.ts'
+              - added|modified: 'apps/${{ inputs.app }}/**/*.tsx'
+              - added|modified: 'apps/${{ inputs.app }}/package.json'
+              - added|modified: 'apps/${{ inputs.app }}/package-lock.json'
+              - added|modified: 'apps/${{ inputs.app }}/pnpm-lock.yaml'
+              - added|modified: 'apps/${{ inputs.app }}/yarn.lock'
 
       - name: Set up Node.js
         if: steps.changes.outputs.node == 'true'
@@ -152,9 +152,9 @@ jobs:
           node-version: ${{ inputs.node-version }}
           cache: ${{ inputs.package-manager }}
           cache-dependency-path: |
-            services/${{ inputs.service }}/package-lock.json
-            services/${{ inputs.service }}/pnpm-lock.yaml
-            services/${{ inputs.service }}/yarn.lock
+            apps/${{ inputs.app }}/package-lock.json
+            apps/${{ inputs.app }}/pnpm-lock.yaml
+            apps/${{ inputs.app }}/yarn.lock
 
       - name: Install dependencies
         if: steps.changes.outputs.node == 'true'

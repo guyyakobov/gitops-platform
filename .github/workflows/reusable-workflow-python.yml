@@ -1,8 +1,8 @@
 on:
   workflow_call:
     inputs:
-      service:
-        description: Service directory and image name
+      app:
+        description: Application directory and image name
         required: true
         type: string
       python-version:
@@ -44,7 +44,7 @@ jobs:
       contains(fromJSON('["opened", "synchronize", "reopened"]'), github.event.action)
     uses: ./.github/workflows/reusable-sonar.yml
     with:
-      service: ${{ inputs.service }}
+      app: ${{ inputs.app }}
     secrets: inherit
 
   python:
@@ -52,7 +52,7 @@ jobs:
       contains(fromJSON('["opened", "synchronize", "reopened"]'), github.event.action)
     uses: ./.github/workflows/reusable-python.yml
     with:
-      service: ${{ inputs.service }}
+      app: ${{ inputs.app }}
       python-version: ${{ inputs.python-version }}
       package-manager: ${{ inputs.package-manager }}
       lint: ${{ inputs.lint }}
@@ -65,7 +65,7 @@ jobs:
     needs: [sonar, python]
     uses: ./.github/workflows/reusable-build.yml
     with:
-      service: ${{ inputs.service }}
+      app: ${{ inputs.app }}
       build-args: ${{ inputs.build-args }}
     secrets: inherit
 
@@ -73,14 +73,14 @@ jobs:
     needs: build
     uses: ./.github/workflows/reusable-trivy.yml
     with:
-      service: ${{ inputs.service }}
+      app: ${{ inputs.app }}
     secrets: inherit
 
   preview-deploy:
     needs: trivy
     uses: ./.github/workflows/reusable-preview.yml
     with:
-      service: ${{ inputs.service }}
+      app: ${{ inputs.app }}
       strategy: ${{ inputs.preview-strategy }}
       operation: deploy
     secrets: inherit
@@ -89,7 +89,7 @@ jobs:
     if: github.event.action == 'closed'
     uses: ./.github/workflows/reusable-preview.yml
     with:
-      service: ${{ inputs.service }}
+      app: ${{ inputs.app }}
       strategy: ${{ inputs.preview-strategy }}
       operation: cleanup
     secrets: inherit
@@ -100,7 +100,7 @@ jobs:
       github.event.pull_request.merged == true
     uses: ./.github/workflows/reusable-promote.yml
     with:
-      service: ${{ inputs.service }}
+      app: ${{ inputs.app }}
       environment: dev
     secrets: inherit
 
@@ -108,7 +108,7 @@ jobs:
     needs: promote-dev
     uses: ./.github/workflows/reusable-promote.yml
     with:
-      service: ${{ inputs.service }}
+      app: ${{ inputs.app }}
       environment: staging
     secrets: inherit
 
@@ -116,7 +116,7 @@ jobs:
     needs: promote-staging
     uses: ./.github/workflows/reusable-sync.yml
     with:
-      service: ${{ inputs.service }}
+      app: ${{ inputs.app }}
       environment: staging
     secrets: inherit
 
@@ -124,7 +124,7 @@ jobs:
     needs: sync-staging
     uses: ./.github/workflows/reusable-promote.yml
     with:
-      service: ${{ inputs.service }}
+      app: ${{ inputs.app }}
       environment: prod
     secrets: inherit
 
@@ -132,6 +132,6 @@ jobs:
     needs: promote-prod
     uses: ./.github/workflows/reusable-sync.yml
     with:
-      service: ${{ inputs.service }}
+      app: ${{ inputs.app }}
       environment: prod
     secrets: inherit

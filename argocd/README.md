@@ -28,7 +28,7 @@ only for dev.
 The ApplicationSets expect Helm charts in:
 
 ```text
-helm/charts/<service>/
+helm/charts/<app>/
 ├── Chart.yaml
 ├── values.yaml
 ├── values-dev.yaml
@@ -42,10 +42,10 @@ helm/charts/<service>/
 `appset-prod-multi-region.yaml` deploys production applications across
 registered Argo CD prod clusters. It combines:
 
-- every chart containing `helm/charts/<service>/values-prod.yaml`; and
+- every chart containing `helm/charts/<app>/values-prod.yaml`; and
 - every cluster labeled `environment=prod` with a `region` label.
 
-For a service named `api` and clusters in `eu-west-1` and `us-east-1`, it
+For an app named `api` and clusters in `eu-west-1` and `us-east-1`, it
 creates:
 
 ```text

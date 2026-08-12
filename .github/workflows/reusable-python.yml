@@ -1,7 +1,7 @@
 on:
   workflow_call:
     inputs:
-      service:
+      app:
         required: true
         type: string
       python-version:
@@ -32,7 +32,7 @@ jobs:
       pull-requests: read
     defaults:
       run:
-        working-directory: services/${{ inputs.service }}
+        working-directory: apps/${{ inputs.app }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -58,7 +58,7 @@ jobs:
           list-files: shell
           filters: |    
             python:
-              - added|modified: 'services/${{ inputs.service }}/**/*.py'
+              - added|modified: 'apps/${{ inputs.app }}/**/*.py'
 
       - name: Install Poetry
         if: inputs.package-manager == 'poetry'
@@ -71,9 +71,9 @@ jobs:
           python-version: ${{ inputs.python-version }}
           cache: ${{ inputs.package-manager }}
           cache-dependency-path: |
-            services/${{ inputs.service }}/requirements*.txt
-            services/${{ inputs.service }}/pyproject.toml
-            services/${{ inputs.service }}/poetry.lock
+            apps/${{ inputs.app }}/requirements*.txt
+            apps/${{ inputs.app }}/pyproject.toml
+            apps/${{ inputs.app }}/poetry.lock
 
       - name: Install  dependencies
         if: steps.changes.outputs.python == 'true' && inputs.linter == 'pylint'
@@ -112,7 +112,7 @@ jobs:
       pull-requests: read
     defaults:
       run:
-        working-directory: services/${{ inputs.service }}
+        working-directory: apps/${{ inputs.app }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -132,10 +132,10 @@ jobs:
         with:
           filters: |
             unit:
-              - added|modified: 'services/${{ inputs.service }}/**/*.py'
-              - added|modified: 'services/${{ inputs.service }}/requirements*.txt'
-              - added|modified: 'services/${{ inputs.service }}/pyproject.toml'
-              - added|modified: 'services/${{ inputs.service }}/poetry.lock'
+              - added|modified: 'apps/${{ inputs.app }}/**/*.py'
+              - added|modified: 'apps/${{ inputs.app }}/requirements*.txt'
+              - added|modified: 'apps/${{ inputs.app }}/pyproject.toml'
+              - added|modified: 'apps/${{ inputs.app }}/poetry.lock'
 
       - name: Install Poetry
         if: inputs.package-manager == 'poetry'
@@ -148,9 +148,9 @@ jobs:
           python-version: ${{ inputs.python-version }}
           cache: ${{ inputs.package-manager }}
           cache-dependency-path: |
-            services/${{ inputs.service }}/requirements*.txt
-            services/${{ inputs.service }}/pyproject.toml
-            services/${{ inputs.service }}/poetry.lock
+            apps/${{ inputs.app }}/requirements*.txt
+            apps/${{ inputs.app }}/pyproject.toml
+            apps/${{ inputs.app }}/poetry.lock
 
       - name: Install dependencies
         if: steps.changes.outputs.unit == 'true'

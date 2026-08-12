@@ -44,10 +44,8 @@ spec:
               {{- else }}
               service:
                 name: {{ .serviceName | default (include "common.fullname" $) }}
-                port:
-                
-
-
+                port: 
+                  number: {{ .servicePort | default $service.port | default 80 }}
               {{- end }}
           {{- end }}
     {{- end }}

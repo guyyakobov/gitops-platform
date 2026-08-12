@@ -1,0 +1,52 @@
+image:
+  tag: placeholder-for-commit-sha
+
+configMap:
+  APP_ENVIRONMENT: prod
+  LOG_LEVEL: warn
+
+hpa:
+  enabled: true
+  minReplicas: 3
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: 80
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies:
+        - type: Percent
+          value: 100
+          periodSeconds: 60
+        - type: Pods
+          value: 4
+          periodSeconds: 60
+      selectPolicy: Max
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+        - type: Percent
+          value: 25
+          periodSeconds: 60
+
+hpaAnnotations:
+  example.app.my-proj.io/autoscaling: enabled
+
+ingress:
+  enabled: true
+  hosts:
+    - host: example.example.com
+      paths:
+        - path: /
+          pathType: Prefix

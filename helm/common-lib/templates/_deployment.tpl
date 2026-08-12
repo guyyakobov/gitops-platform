@@ -1,6 +1,7 @@
 {{- define "common.deployment" -}}
 {{- $common := .Values.common | default (dict) }}
-{{- $hpaEnabled := dig "hpa" "enabled" false .Values }}
+{{- $hpa := .Values.hpa | default (dict) }}
+{{- $hpaEnabled := dig "enabled" false $hpa }}
 {{- $deploymentAnnotations := (mergeOverwrite (deepCopy (default (dict) $common.annotations)) (default (dict) .Values.deploymentAnnotations)) }}
 {{- $podAnnotations := (mergeOverwrite (deepCopy (default (dict) $common.annotations)) (default (dict) .Values.podAnnotations)) }}
 {{- $configMapRollout := and .Values.configMap .Values.configMapRollout }}
@@ -19,14 +20,14 @@ metadata:
   {{- end }}
 spec:
   {{- if not $hpaEnabled }}
-  replicas: {{ dig "replicas" 1 .Values }}
+  replicas: {{ .Values.replicas | default 1 }}
   {{- end }}
-  revisionHistoryLimit: {{ dig "revisionHistoryLimit" 3 .Values }}
+  revisionHistoryLimit: {{ .Values.revisionHistoryLimit | default 3 }}
   selector:
     matchLabels:
       {{- include "common.selectorLabels" . | nindent 6 }}
-  {{- with .Values.updateStrategy }}
-  updateStrategy:
+  {{- with .Values.strategy }}
+  strategy:
     {{- toYaml . | nindent 4 }}
   {{- end }}
   template:

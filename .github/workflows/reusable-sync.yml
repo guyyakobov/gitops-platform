@@ -1,7 +1,7 @@
 on:
   workflow_call:
     inputs:
-      service:
+      app:
         required: true
         type: string
       environment:
@@ -27,9 +27,9 @@ jobs:
       - name: Sync application
         run: |
           set -euo pipefail
-          SELECTOR='service=${{ inputs.service }},environment=${{ inputs.environment }}'
+          SELECTOR='app=${{ inputs.app }},environment=${{ inputs.environment }}'
 
-          echo "Syncing applications with the following labels: service=${{ inputs.service }} and environment=${{ inputs.environment }}"
+          echo "Syncing applications with the following labels: app=${{ inputs.app }} and environment=${{ inputs.environment }}"
           argocd app sync \
             -l "$SELECTOR" \
             --async \

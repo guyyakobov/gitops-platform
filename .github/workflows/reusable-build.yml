@@ -1,7 +1,7 @@
 on:
   workflow_call:
     inputs:
-      service:
+      app:
         required: true
         type: string
       build-args:
@@ -38,10 +38,10 @@ jobs:
       - name: Build and push Docker image
         uses: docker/build-push-action@v7
         with:
-          context: ./services/${{ inputs.service }}
+          context: ./apps/${{ inputs.app }}
           push: true
           tags: |
-            ${{ vars.ECR_REGISTRY }}/${{ inputs.service }}:${{ env.SHORT_SHA }}
-          cache-from: type=registry,ref=${{ vars.ECR_REGISTRY }}/${{ inputs.service }}:cache
-          cache-to: type=registry,ref=${{ vars.ECR_REGISTRY }}/${{ inputs.service }}:cache,mode=max
+            ${{ vars.ECR_REGISTRY }}/${{ inputs.app }}:${{ env.SHORT_SHA }}
+          cache-from: type=registry,ref=${{ vars.ECR_REGISTRY }}/${{ inputs.app }}:cache
+          cache-to: type=registry,ref=${{ vars.ECR_REGISTRY }}/${{ inputs.app }}:cache,mode=max
           build-args: ${{ inputs.build-args }}

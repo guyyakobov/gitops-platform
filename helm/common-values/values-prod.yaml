@@ -1,0 +1,55 @@
+replicas: 3
+revisionHistoryLimit: 5
+terminationGracePeriodSeconds: 60
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi
+
+common:
+  annotations:
+    example.platform.my-proj.io/environment: prod
+    example.platform.my-proj.io/managed: "true"
+  env:
+    - name: DEPLOYMENT_ENVIRONMENT
+      value: prod
+    - name: POD_NAME
+      valueFrom:
+        fieldRef:
+          fieldPath: metadata.name
+    - name: POD_NAMESPACE
+      valueFrom:
+        fieldRef:
+          fieldPath: metadata.namespace
+  volumeMounts:
+    - name: runtime-tmp
+      mountPath: /tmp
+  volumes:
+    - name: runtime-tmp
+      emptyDir:
+        sizeLimit: 128Mi
+
+deploymentAnnotations:
+  example.platform.my-proj.io/workload: deployment
+
+podAnnotations:
+  prometheus.io/scrape: "true"
+  prometheus.io/path: /metrics
+  prometheus.io/port: "8080"
+
+configMapAnnotations:
+  example.platform.my-proj.io/configuration: application
+
+hpaAnnotations:
+  example.platform.my-proj.io/scaling-policy: resource-utilization
+
+ingressAnnotations:
+  example.platform.my-proj.io/exposure: external
+
+service:
+  annotations:
+    example.platform.my-proj.io/discovery: enabled

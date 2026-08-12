@@ -10,7 +10,7 @@ seen = set()
 
 for file in files:
   segments = file.split('/')
-  service = segments[2]
+  app = segments[2]
   helm_file = segments[3]
   if helm_file in ["Chart.yaml", "values.yaml", "templates"]:
     environments = ["dev", "staging", "prod"]
@@ -19,13 +19,13 @@ for file in files:
       helm_file.removeprefix("values-").removesuffix(".yaml")
     ]
   for env in environments:
-    key = (service, env)
+    key = (app, env)
 
     if key not in seen:
       seen.add(key)
 
       matrix.append({
-        "service": service,
+        "app": app,
         "environment": env
       })
 

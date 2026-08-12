@@ -3,13 +3,13 @@ on:
     types: [opened, synchronize, reopened, closed]
     branches: [main]
     paths:
-      - 'services/example/**'
+      - 'apps/example-app/**'
     
 jobs:
   ci:
     uses: ./.github/workflows/reusable-workflow-node.yml
     with:
-      service: example
+      app: example-app
       preview-strategy: isolated-dev
       node-version: "18"
       package-manager: "pnpm"

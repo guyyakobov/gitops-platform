@@ -1,6 +1,7 @@
 {{- define "common.statefulset" -}}
 {{- $common := .Values.common | default (dict) }}
-{{- $hpaEnabled := dig "hpa" "enabled" false .Values }}
+{{- $hpa := .Values.hpa | default (dict) }}
+{{- $hpaEnabled := dig "enabled" false $hpa }}
 {{- $statefulSetAnnotations := (mergeOverwrite (deepCopy (default (dict) $common.annotations)) (default (dict) .Values.statefulSetAnnotations)) }}
 {{- $podAnnotations := (mergeOverwrite (deepCopy (default (dict) $common.annotations)) (default (dict) .Values.podAnnotations)) }}
 {{- $configMapRollout := and .Values.configMap .Values.configMapRollout }}
@@ -20,9 +21,9 @@ metadata:
 spec:
   serviceName: {{ include "common.headlessServiceName" . }}
   {{- if not $hpaEnabled }}
-  replicas: {{ dig "replicas" 1 .Values }}
+  replicas: {{ .Values.replicas | default 1 }}
   {{- end }}
-  revisionHistoryLimit: {{ dig "revisionHistoryLimit" 3 .Values }}
+  revisionHistoryLimit: {{ .Values.revisionHistoryLimit | default 3 }}
   {{- with .Values.podManagementPolicy }}
   podManagementPolicy: {{ . | quote }}
   {{- end }}
