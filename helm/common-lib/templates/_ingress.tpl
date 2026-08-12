@@ -45,8 +45,7 @@ spec:
               service:
                 name: {{ .serviceName | default (include "common.fullname" $) }}
                 port:
-
-
+                
 
 
               {{- end }}

@@ -27,15 +27,13 @@ spec:
     {{- with $service.ports }}
     {{- toYaml . | nindent 4 }}
     {{- else }}
-    - name: {{ default "http" $service.portName | quote }}
-     * port: {{ $service.port }}
-     * targetPort: {{ $service.targetPort | default $service.port }}
-     * {{- if and $service.nodePort (or (eq $service.type "NodePort") (eq $service.type "LoadBalancer")) }}
+    {{- with $service.port }}
+    - port: {{ . }}
+      targetPort: {{ . }}
+      {{- if and $service.nodePort (or (eq $service.type "NodePort") (eq $service.type "LoadBalancer")) }}
       nodePort: {{ $service.nodePort }}
       {{- end }}
-      {{- with $service.protocol }}
-      protocol: {{ . }}
-      {{- end }}
+    {{- end }}
     {{- end }}
 {{- end }}
 
@@ -63,12 +61,10 @@ spec:
     {{- if $headless.ports }}
     {{- toYaml $headless.ports | nindent 4 }}
     {{- else }}
-    - name: {{ default "http" $service.portName | quote }}
-      port: {{  $headless.port }}
-      targetPort: {{ $headless.targetPort | default $headless.port }}
-      {{- with $headless.protocol }}
-      protocol: {{ . }}
-      {{- end }}
+    {{- with $service.port }}
+    - port: {{ . }}
+      targetPort: {{ . }}
+    {{- end }}
     {{- end }}
 {{- end }}
 {{- end }}

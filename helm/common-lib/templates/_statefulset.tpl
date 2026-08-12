@@ -117,10 +117,12 @@ spec:
             {{- end }}
           {{- end }}
           ports:
-            {{- if not .Values.containerPorts }}
-            - containerPort: {{ .Values.server.port }}
+            {{- with .Values.containerPorts }}
+            {{- toYaml . | nindent 12 }}
             {{- else }}
-            {{- toYaml .Values.containerPorts | nindent 12 }}
+            {{- with .Values.service.port }}
+            - containerPort: {{ . }}
+            {{- end }}
             {{- end }}
           {{- with .Values.livenessProbe }}
           livenessProbe:
