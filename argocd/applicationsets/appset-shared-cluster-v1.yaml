@@ -26,7 +26,7 @@ spec:
     metadata:
       name: '{{ .path.basename }}-{{ .env }}'
       labels:
-        system: '{{ .system }}'
+        system: '{{ .values.system }}'
         environment: '{{ .env }}'
         app: '{{ .path.basename }}'
     spec:

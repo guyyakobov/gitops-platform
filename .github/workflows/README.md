@@ -81,7 +81,7 @@ These workflows depend on repository variables and secrets being configured in G
 
 ## How to use a reusable workflow
 
-A simple example is already provided in [workflow-example.yml](workflow-example.yml). It shows how to call the reusable Node workflow for an app and override a few common options:
+A simple example is already provided in [workflow-example-app.yml](workflow-example-app.yml). It shows how to call the reusable Node workflow for an app and override a few common options:
 
 ```yaml
 on:

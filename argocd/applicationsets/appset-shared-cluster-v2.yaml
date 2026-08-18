@@ -22,6 +22,7 @@ spec:
       labels:
         environment: '{{ trimSuffix ".yaml" (trimPrefix "values-" .path.filename) }}'
         app: '{{ .path.basename }}'
+        system: '{{ .values.system }}'
     spec:
       project: default
       source:

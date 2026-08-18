@@ -30,6 +30,7 @@ spec:
       labels:
         environment: prod
         app: '{{ .path.basename }}'
+        system: '{{ .values.system }}'
         region: '{{ index .metadata.labels "region" }}'
     spec:
       project: default
