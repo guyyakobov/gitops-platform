@@ -1,0 +1,80 @@
+name: Set up Python
+description: Set up Python, package manager, cache and dependencies
+
+inputs:
+  working-directory:
+    description: Project directory
+    required: false
+    default: "."
+  python-version:
+    description: Python version
+    required: false
+    default: "3.12"
+
+outputs:
+  package-manager:
+    description: Detected package manager
+    value: ${{ steps.detect.outputs.package-manager }}
+
+runs:
+  using: composite
+  steps:
+    - name: Detect package manager
+      id: detect
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: |
+        set -euo pipefail
+        if [ -f uv.lock ]; then
+          PACKAGE_MANAGER="uv"
+        elif [ -f poetry.lock ]; then
+          PACKAGE_MANAGER="poetry"
+        else
+          PACKAGE_MANAGER="pip"
+        fi
+        echo "package-manager=$PACKAGE_MANAGER" >> "$GITHUB_OUTPUT"
+
+    - name: Set up Poetry
+      if: steps.detect.outputs.package-manager == 'poetry'
+      shell: bash
+      run: |
+        set -euo pipefail
+        pipx install poetry
+
+    - name: Set up uv
+      if: steps.detect.outputs.package-manager == 'uv'
+      uses: astral-sh/setup-uv@v10
+      with:
+        working-directory: ${{ inputs.working-directory }}
+        python-version: ${{ inputs.python-version }}
+        enable-cache: true
+        cache-dependency-glob: uv.lock
+        
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+        cache: ${{ steps.detect.outputs.package-manager != 'uv' && steps.detect.outputs.package-manager || '' }}
+        cache-dependency-path: |
+          ${{ inputs.working-directory }}/requirements*.txt
+          ${{ inputs.working-directory }}/pyproject.toml
+          ${{ inputs.working-directory }}/poetry.lock
+
+    - name: Install dependencies
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        PACKAGE_MANAGER: ${{ steps.detect.outputs.package-manager }}
+      run: |
+        set -euo pipefail
+        if [ "$PACKAGE_MANAGER" = "pip" ]; then
+          if [ -f requirements.txt ]; then
+            python -m pip install -r requirements.txt
+          else
+            python -m pip install -e .
+          fi
+        elif [ "$PACKAGE_MANAGER" = "poetry" ]; then
+          poetry install
+        elif [ "$PACKAGE_MANAGER" = "uv" ]; then
+          uv sync --locked
+        fi

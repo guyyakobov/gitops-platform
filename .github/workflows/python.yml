@@ -1,0 +1,105 @@
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        required: true
+        type: string
+      python-version:
+        type: string
+        default: "3.12"
+      lint:
+        type: boolean
+        default: true
+      linter:
+        type: string
+        default: "ruff"
+      unit:
+        type: boolean
+        default: true
+      test-command:
+        type: string
+        default: "python -m unittest discover -s tests"
+
+jobs:
+  lint:
+    if: ${{ inputs.lint }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Validate linter
+        env:
+          LINTER: ${{ inputs.linter }}
+        run: |
+          set -euo pipefail
+          if [ "$LINTER" != "ruff" ] &&
+             [ "$LINTER" != "pylint" ]; then
+            echo "Unsupported linter: $LINTER"
+            echo "Supported linters: ruff, pylint"
+            exit 1
+          fi
+
+      - name: Set up Python
+        id: setup
+        uses: ./.github/actions/setup-python
+        with:
+          working-directory: ${{ inputs.working-directory }}
+          python-version: ${{ inputs.python-version }}
+
+      - name: Run linter
+        env:
+          PACKAGE_MANAGER: ${{ steps.setup.outputs.package-manager }}
+          LINTER: ${{ inputs.linter }}
+        run: |
+          set -euo pipefail
+          if [ "$LINTER" = "ruff" ]; then
+            COMMAND=(ruff check .)
+          else
+            COMMAND=(pylint --recursive=y .)
+          fi
+          if [ "$PACKAGE_MANAGER" = "pip" ]; then
+            "${COMMAND[@]}"
+          elif [ "$PACKAGE_MANAGER" = "poetry" ]; then
+            poetry run "${COMMAND[@]}"
+          elif [ "$PACKAGE_MANAGER" = "uv" ]; then
+            uv run --locked "${COMMAND[@]}"
+          fi
+
+  unit-test:
+    if: ${{ inputs.unit }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        id: setup
+        uses: ./.github/actions/setup-python
+        with:
+          working-directory: ${{ inputs.working-directory }}
+          python-version: ${{ inputs.python-version }}
+
+      - name: Run unit tests
+        env:
+          PACKAGE_MANAGER: ${{ steps.setup.outputs.package-manager }}
+          TEST_COMMAND: ${{ inputs.test-command }}
+        run: |
+          set -euo pipefail
+          if [ "$PACKAGE_MANAGER" = "pip" ]; then
+            bash -euo pipefail -c "$TEST_COMMAND"
+          elif [ "$PACKAGE_MANAGER" = "poetry" ]; then
+            poetry run bash -euo pipefail -c "$TEST_COMMAND"
+          elif [ "$PACKAGE_MANAGER" = "uv" ]; then
+            uv run --locked bash -euo pipefail -c "$TEST_COMMAND"
+          fi
