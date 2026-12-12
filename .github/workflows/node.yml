@@ -1,37 +1,41 @@
+name: Node CI
+
 on:
   workflow_call:
     inputs:
-      working-directory:
-        required: true
-        type: string
       node-version:
         type: string
         default: "22"
       lint:
         type: boolean
         default: true
+      typecheck:
+        type: boolean
+        default: true
       unit:
         type: boolean
         default: true
+      coverage:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
 
 jobs:
   lint:
     if: ${{ inputs.lint }}
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    defaults:
-      run:
-        working-directory: ${{ inputs.working-directory }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
 
       - name: Set up Node.js
         id: setup
         uses: ./.github/actions/setup-node
         with:
-          working-directory: ${{ inputs.working-directory }}
           node-version: ${{ inputs.node-version }}
 
       - name: Run linter
@@ -39,30 +43,76 @@ jobs:
           PACKAGE_MANAGER: ${{ steps.setup.outputs.package-manager }}
         run: |
           set -euo pipefail
-          "$PACKAGE_MANAGER" run lint
+          if [ "$PACKAGE_MANAGER" = "npm" ]; then
+            npm exec --no -- turbo run lint --affected
+          else
+            "$PACKAGE_MANAGER" exec turbo run lint --affected
+          fi
 
-  unit-test:
-    if: ${{ inputs.unit }}
+  typecheck:
+    if: ${{ inputs.typecheck }}
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    defaults:
-      run:
-        working-directory: ${{ inputs.working-directory }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
 
       - name: Set up Node.js
         id: setup
         uses: ./.github/actions/setup-node
         with:
-          working-directory: ${{ inputs.working-directory }}
+          node-version: ${{ inputs.node-version }}
+
+      - name: Run type checks
+        env:
+          PACKAGE_MANAGER: ${{ steps.setup.outputs.package-manager }}
+        run: |
+          set -euo pipefail
+          if [ "$PACKAGE_MANAGER" = "npm" ]; then
+            npm exec --no -- turbo run typecheck --affected
+          else
+            "$PACKAGE_MANAGER" exec turbo run typecheck --affected
+          fi
+
+  unit:
+    if: ${{ inputs.unit }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        id: setup
+        uses: ./.github/actions/setup-node
+        with:
           node-version: ${{ inputs.node-version }}
 
       - name: Run unit tests
         env:
           PACKAGE_MANAGER: ${{ steps.setup.outputs.package-manager }}
+          COVERAGE: ${{ inputs.coverage }}
         run: |
           set -euo pipefail
-          "$PACKAGE_MANAGER" run test
+          TASK=test
+          if [ "$COVERAGE" = "true" ]; then
+            TASK=test:coverage
+          fi
+          if [ "$PACKAGE_MANAGER" = "npm" ]; then
+            npm exec --no -- turbo run "$TASK" --affected
+          else
+            "$PACKAGE_MANAGER" exec turbo run "$TASK" --affected
+          fi
+
+      - name: Upload coverage reports
+        if: ${{ inputs.coverage }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: coverage
+          path: |
+            apps/*/coverage/lcov.info
+            packages/*/coverage/lcov.info
+          if-no-files-found: warn
+          retention-days: 14

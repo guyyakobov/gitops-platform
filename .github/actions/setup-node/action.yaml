@@ -2,10 +2,6 @@ name: Set up Node.js
 description: Set up Node.js, package manager, cache and dependencies
 
 inputs:
-  working-directory:
-    description: Project directory
-    required: false
-    default: "."
   node-version:
     description: Node.js version
     required: false
@@ -21,34 +17,28 @@ runs:
   steps:
     - name: Detect package manager
       id: detect
-      uses: ./.github/actions/detect-package-manager-node
-      with:
-        working-directory: ${{ inputs.working-directory }}
-
-    - name: Validate package manager
       shell: bash
-      env:
-        PACKAGE_MANAGER: ${{ steps.detect.outputs.package-manager }}
       run: |
         set -euo pipefail
-        if [ "$PACKAGE_MANAGER" != "npm" ] &&
-           [ "$PACKAGE_MANAGER" != "pnpm" ] &&
-           [ "$PACKAGE_MANAGER" != "yarn" ]; then
-          echo "Unsupported package manager: $PACKAGE_MANAGER"
-          echo "Supported package managers: npm, pnpm, yarn"
+        if [ -f package-lock.json ]; then
+          PACKAGE_MANAGER=npm
+        elif [ -f pnpm-lock.yaml ]; then
+          PACKAGE_MANAGER=pnpm
+        elif [ -f yarn.lock ]; then
+          PACKAGE_MANAGER=yarn
+        else
+          echo "No supported lockfile found"
           exit 1
         fi
+        echo "package-manager=$PACKAGE_MANAGER" >> "$GITHUB_OUTPUT"
 
     - name: Set up pnpm
       if: steps.detect.outputs.package-manager == 'pnpm'
       uses: pnpm/action-setup@v6
-      with:
-        package_json_file: ${{ inputs.working-directory }}/package.json
 
     - name: Set up Yarn
       if: steps.detect.outputs.package-manager == 'yarn'
       shell: bash
-      working-directory: ${{ inputs.working-directory }}
       run: |
         set -euo pipefail
         npm install -g corepack
@@ -60,13 +50,12 @@ runs:
         node-version: ${{ inputs.node-version }}
         cache: ${{ steps.detect.outputs.package-manager }}
         cache-dependency-path: |
-          ${{ inputs.working-directory }}/package-lock.json
-          ${{ inputs.working-directory }}/pnpm-lock.yaml
-          ${{ inputs.working-directory }}/yarn.lock
+          package-lock.json
+          pnpm-lock.yaml
+          yarn.lock
 
     - name: Install dependencies
       shell: bash
-      working-directory: ${{ inputs.working-directory }}
       env:
         PACKAGE_MANAGER: ${{ steps.detect.outputs.package-manager }}
       run: |

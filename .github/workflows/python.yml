@@ -16,9 +16,12 @@ on:
       unit:
         type: boolean
         default: true
-      test-command:
+      test-framework:
         type: string
-        default: "python -m unittest discover -s tests"
+        default: "pytest"
+      coverage:
+        type: boolean
+        default: false
 
 jobs:
   lint:
@@ -83,6 +86,18 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v6
 
+      - name: Validate test framework
+        env:
+          TEST_FRAMEWORK: ${{ inputs.test-framework }}
+        run: |
+          set -euo pipefail
+          if [ "$TEST_FRAMEWORK" != "pytest" ] &&
+             [ "$TEST_FRAMEWORK" != "unittest" ]; then
+            echo "Unsupported test framework: $TEST_FRAMEWORK"
+            echo "Supported test frameworks: pytest, unittest"
+            exit 1
+          fi
+
       - name: Set up Python
         id: setup
         uses: ./.github/actions/setup-python
@@ -93,13 +108,46 @@ jobs:
       - name: Run unit tests
         env:
           PACKAGE_MANAGER: ${{ steps.setup.outputs.package-manager }}
-          TEST_COMMAND: ${{ inputs.test-command }}
+          TEST_FRAMEWORK: ${{ inputs.test-framework }}
+          COVERAGE: ${{ inputs.coverage }}
+        run: |
+          set -euo pipefail
+          if [ "$TEST_FRAMEWORK" = "pytest" ]; then
+            TEST_ARGS=(pytest)
+          else
+            TEST_ARGS=(unittest discover -s tests)
+          fi
+          if [ "$COVERAGE" = "true" ]; then
+            COMMAND=(python -m coverage run -m "${TEST_ARGS[@]}")
+          else
+            COMMAND=(python -m "${TEST_ARGS[@]}")
+          fi
+          if [ "$PACKAGE_MANAGER" = "pip" ]; then
+            "${COMMAND[@]}"
+          elif [ "$PACKAGE_MANAGER" = "poetry" ]; then
+            poetry run "${COMMAND[@]}"
+          elif [ "$PACKAGE_MANAGER" = "uv" ]; then
+            uv run --locked "${COMMAND[@]}"
+          fi
+
+      - name: Generate coverage report
+        if: ${{ inputs.coverage }}
+        env:
+          PACKAGE_MANAGER: ${{ steps.setup.outputs.package-manager }}
         run: |
           set -euo pipefail
           if [ "$PACKAGE_MANAGER" = "pip" ]; then
-            bash -euo pipefail -c "$TEST_COMMAND"
+            python -m coverage xml
           elif [ "$PACKAGE_MANAGER" = "poetry" ]; then
-            poetry run bash -euo pipefail -c "$TEST_COMMAND"
+            poetry run python -m coverage xml
           elif [ "$PACKAGE_MANAGER" = "uv" ]; then
-            uv run --locked bash -euo pipefail -c "$TEST_COMMAND"
+            uv run --locked python -m coverage xml
           fi
+
+      - name: Upload coverage report
+        if: ${{ inputs.coverage }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: coverage
+          path: ${{ inputs.working-directory }}/coverage.xml
+          if-no-files-found: error 

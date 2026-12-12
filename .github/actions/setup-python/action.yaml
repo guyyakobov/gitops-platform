@@ -73,6 +73,9 @@ runs:
           else
             python -m pip install -e .
           fi
+          if [ -f requirements-dev.txt ]; then
+            python -m pip install -r requirements-dev.txt
+          fi
         elif [ "$PACKAGE_MANAGER" = "poetry" ]; then
           poetry install
         elif [ "$PACKAGE_MANAGER" = "uv" ]; then
