@@ -1,0 +1,46 @@
+name: SonarQube
+
+on:
+  workflow_call:
+    inputs:
+      project-path:
+        type: string
+        required: true
+      project-key:
+        type: string
+        required: true
+      coverage:
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  sonar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Download coverage reports
+        if: ${{ inputs.coverage }}
+        uses: actions/download-artifact@v6
+        with:
+          name: coverage
+          path: .
+
+      - name: Authenticate to SonarQube
+        uses: SonarSource/sonarqube-auth-action@v1
+        with:
+          project-key: ${{ inputs.project-key }}
+
+      - name: SonarQube scan
+        uses: SonarSource/sonarqube-scan-action@v8
+        with:
+          projectBaseDir: ${{ inputs.project-path }}
+          args: >
+            -Dsonar.qualitygate.wait=true

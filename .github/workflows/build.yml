@@ -1,0 +1,153 @@
+on:
+  workflow_call:
+    inputs:
+      app:
+        required: true
+        type: string
+      build-args:
+        type: string
+        default: ""
+        
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_ECR_REGION }}
+ 
+      - name: Login to Amazon ECR
+        uses: aws-actions/amazon-ecr-login@v2
+ 
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+ 
+      - name: Set short SHA
+        run: |
+          SHA="${{ github.event.pull_request.head.sha }}"
+          echo "SHORT_SHA=${SHA::7}" >> "$GITHUB_ENV"
+ 
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v7
+        with:
+          context: ./apps/${{ inputs.app }}
+          push: true
+          tags: |
+            ${{ vars.ECR_REGISTRY }}/${{ inputs.app }}:${{ env.SHORT_SHA }}
+          cache-from: type=registry,ref=${{ vars.ECR_REGISTRY }}/${{ inputs.app }}:cache
+          cache-to: type=registry,ref=${{ vars.ECR_REGISTRY }}/${{ inputs.app }}:cache,mode=max
+          build-args: ${{ inputs.build-args }}
+
+
+name: Build image
+
+on:
+  workflow_call:
+    inputs:
+      app:
+        type: string
+        required: true
+      context:
+        type: string
+        default: "."
+      dockerfile:
+        type: string
+      pr-cache:
+        description: Enable dedicated build cache for pull requests
+        type: boolean
+        default: true
+      build-args:
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Configure image
+        id: image
+        env:
+          REPOSITORY: ${{ steps.ecr.outputs.registry }}/${{ inputs.app }}
+          SHA: ${{ github.sha }}
+        run: |
+          SHORT_SHA="${SHA::7}"
+          echo "repository=$REPOSITORY" >> "$GITHUB_OUTPUT"
+          echo "ref=${REPOSITORY}:${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Configure build cache
+        id: cache
+        env:
+          REPOSITORY: ${{ steps.image.outputs.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_CACHE: ${{ inputs.pr-cache }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          {
+            echo "cache-from<<EOF"
+            if [ "$EVENT_NAME" = "pull_request" ] && [ "$PR_CACHE" = "true" ]; then
+              echo "type=registry,ref=${REPOSITORY}:cache-pr-${PR_NUMBER}"
+            fi
+            echo "type=registry,ref=${REPOSITORY}:cache-main"
+            echo "EOF"
+
+            if [ "$EVENT_NAME" != "pull_request" ]; then
+              echo "cache-to=type=registry,ref=${REPOSITORY}:cache-main,mode=max"
+            elif [ "$PR_CACHE" = "true" ]; then
+              echo "cache-to=type=registry,ref=${REPOSITORY}:cache-pr-${PR_NUMBER},mode=max"
+            else
+              echo "cache-to="
+            fi
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Build image
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ inputs.context }}
+          file: ${{ inputs.dockerfile }}
+          tags: ${{ steps.image.outputs.ref }}
+          build-args: ${{ inputs.build-args }}
+          cache-from: ${{ steps.cache.outputs.cache-from }}
+          cache-to: ${{ steps.cache.outputs.cache-to }}
+          load: true
+          push: false
+
+      - name: Scan image
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ${{ steps.image.outputs.ref }}
+          format: table
+          exit-code: "1"
+          severity: HIGH,CRITICAL
+
+      - name: Push image
+        env:
+          IMAGE: ${{ steps.image.outputs.ref }}
+        run: docker push "$IMAGE"

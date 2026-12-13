@@ -15,6 +15,9 @@ on:
       unit:
         type: boolean
         default: true
+      integration:
+        type: boolean
+        default: true
       coverage:
         type: boolean
         default: false
