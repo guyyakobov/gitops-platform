@@ -15,6 +15,10 @@ on:
       unit:
         type: boolean
         default: true
+      shards:
+        description: Test shard indices (e.g. [1, 2, 3])
+        type: string
+        default: '[1]'
       integration:
         type: boolean
         default: true
@@ -81,6 +85,10 @@ jobs:
   unit:
     if: ${{ inputs.unit }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(inputs.shards) }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -97,25 +105,43 @@ jobs:
         env:
           PACKAGE_MANAGER: ${{ steps.setup.outputs.package-manager }}
           COVERAGE: ${{ inputs.coverage }}
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ strategy.job-total }}
         run: |
           set -euo pipefail
           TASK=test
+          ARGS=(--shard="${SHARD}/${SHARDS}")
           if [ "$COVERAGE" = "true" ]; then
             TASK=test:coverage
+            if [ "$SHARDS" -gt 1 ]; then
+              ARGS+=(--reporter=blob)
+            fi
           fi
           if [ "$PACKAGE_MANAGER" = "npm" ]; then
-            npm exec --no -- turbo run "$TASK" --affected
+            npm exec --no -- turbo run "$TASK" --affected -- "${ARGS[@]}"
           else
-            "$PACKAGE_MANAGER" exec turbo run "$TASK" --affected
+            "$PACKAGE_MANAGER" exec turbo run "$TASK" --affected -- "${ARGS[@]}"
           fi
 
       - name: Upload coverage reports
-        if: ${{ inputs.coverage }}
+        if: ${{ inputs.coverage && strategy.job-total == 1 }}
         uses: actions/upload-artifact@v6
         with:
           name: coverage
           path: |
             apps/*/coverage/lcov.info
             packages/*/coverage/lcov.info
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload blob reports
+        if: ${{ inputs.coverage && strategy.job-total > 1 }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: coverage-shard-${{ matrix.shard }}
+          path: |
+            apps/*/.vitest/blob/
+            packages/*/.vitest/blob/
+          include-hidden-files: true
           if-no-files-found: warn
           retention-days: 14
