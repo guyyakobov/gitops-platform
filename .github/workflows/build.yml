@@ -3,6 +3,10 @@ name: Build image
 on:
   workflow_call:
     inputs:
+      runner:
+        description: Runner label
+        type: string
+        default: ubuntu-latest
       app:
         type: string
         required: true
@@ -22,10 +26,10 @@ on:
 permissions:
   contents: read
   id-token: write
-  
+
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -49,6 +53,7 @@ jobs:
           REPOSITORY: ${{ steps.ecr.outputs.registry }}/${{ inputs.app }}
           SHA: ${{ github.sha }}
         run: |
+          set -euo pipefail
           SHORT_SHA="${SHA::7}"
           echo "repository=$REPOSITORY" >> "$GITHUB_OUTPUT"
           echo "ref=${REPOSITORY}:${SHORT_SHA}" >> "$GITHUB_OUTPUT"
@@ -58,9 +63,12 @@ jobs:
         env:
           REPOSITORY: ${{ steps.image.outputs.repository }}
           EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           PR_CACHE: ${{ inputs.pr-cache }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
+          set -euo pipefail
           {
             echo "cache-from<<EOF"
             if [ "$EVENT_NAME" = "pull_request" ] && [ "$PR_CACHE" = "true" ]; then
@@ -69,9 +77,9 @@ jobs:
             echo "type=registry,ref=${REPOSITORY}:cache-main"
             echo "EOF"
 
-            if [ "$EVENT_NAME" != "pull_request" ]; then
+            if [ "$EVENT_NAME" = "push" ] && [ "$REF" = "refs/heads/$DEFAULT_BRANCH" ]; then
               echo "cache-to=type=registry,ref=${REPOSITORY}:cache-main,mode=max"
-            elif [ "$PR_CACHE" = "true" ]; then
+            elif [ "$EVENT_NAME" = "pull_request" ] && [ "$PR_CACHE" = "true" ]; then
               echo "cache-to=type=registry,ref=${REPOSITORY}:cache-pr-${PR_NUMBER},mode=max"
             else
               echo "cache-to="

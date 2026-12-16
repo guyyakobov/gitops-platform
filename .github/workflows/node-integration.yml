@@ -1,0 +1,55 @@
+name: Node Integration Tests
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: Runner label
+        type: string
+        default: ubuntu-latest
+      node-version:
+        type: string
+        default: "22"
+      shards:
+        description: Test shard indices (e.g. [1, 2, 3])
+        type: string
+        default: '[1]'
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    runs-on: ${{ inputs.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(inputs.shards) }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        id: setup
+        uses: ./.github/actions/setup-node
+        with:
+          node-version: ${{ inputs.node-version }}
+
+      - name: Run integration tests
+        env:
+          PACKAGE_MANAGER: ${{ steps.setup.outputs.package-manager }}
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ strategy.job-total }}
+        run: |
+          set -euo pipefail
+          ARGS=()
+          if [ "$SHARDS" -gt 1 ]; then
+            ARGS+=(--shard="${SHARD}/${SHARDS}")
+          fi
+          if [ "$PACKAGE_MANAGER" = "npm" ]; then
+            npm exec --no -- turbo run test:integration --affected -- "${ARGS[@]}"
+          else
+            "$PACKAGE_MANAGER" exec turbo run test:integration --affected -- "${ARGS[@]}"
+          fi

@@ -1,8 +1,12 @@
-name: Node CI
+name: Node Quality
 
 on:
   workflow_call:
     inputs:
+      runner:
+        description: Runner label
+        type: string
+        default: ubuntu-latest
       node-version:
         type: string
         default: "22"
@@ -15,13 +19,14 @@ on:
       unit:
         type: boolean
         default: true
+      test-framework:
+        description: Test framework (vitest or jest)
+        type: string
+        default: vitest
       shards:
         description: Test shard indices (e.g. [1, 2, 3])
         type: string
         default: '[1]'
-      integration:
-        type: boolean
-        default: true
       coverage:
         type: boolean
         default: false
@@ -32,7 +37,7 @@ permissions:
 jobs:
   lint:
     if: ${{ inputs.lint }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -58,7 +63,7 @@ jobs:
 
   typecheck:
     if: ${{ inputs.typecheck }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -84,7 +89,7 @@ jobs:
 
   unit:
     if: ${{ inputs.unit }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     strategy:
       fail-fast: false
       matrix:
@@ -104,19 +109,35 @@ jobs:
       - name: Run unit tests
         env:
           PACKAGE_MANAGER: ${{ steps.setup.outputs.package-manager }}
+          TEST_FRAMEWORK: ${{ inputs.test-framework }}
           COVERAGE: ${{ inputs.coverage }}
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ strategy.job-total }}
         run: |
           set -euo pipefail
           TASK=test
-          ARGS=(--shard="${SHARD}/${SHARDS}")
+          ARGS=()
+
+          if [ "$TEST_FRAMEWORK" != "vitest" ] && [ "$TEST_FRAMEWORK" != "jest" ]; then
+            echo "Unsupported test framework: $TEST_FRAMEWORK"
+            exit 1
+          fi
+
+          if [ "$SHARDS" -gt 1 ]; then
+            ARGS+=(--shard="${SHARD}/${SHARDS}")
+          fi
+
           if [ "$COVERAGE" = "true" ]; then
             TASK=test:coverage
             if [ "$SHARDS" -gt 1 ]; then
-              ARGS+=(--reporter=blob)
+              if [ "$TEST_FRAMEWORK" = "vitest" ]; then
+                ARGS+=(--reporter=blob --outputFile=".vitest/blob/blob-${SHARD}.json")
+              elif [ "$TEST_FRAMEWORK" = "jest" ]; then
+                ARGS+=(--coverageReporters=json --coverageDirectory="coverage/shards/${SHARD}")
+              fi
             fi
           fi
+
           if [ "$PACKAGE_MANAGER" = "npm" ]; then
             npm exec --no -- turbo run "$TASK" --affected -- "${ARGS[@]}"
           else
@@ -129,19 +150,20 @@ jobs:
         with:
           name: coverage
           path: |
-            apps/*/coverage/lcov.info
-            packages/*/coverage/lcov.info
+            **/coverage/lcov.info
+            !**/node_modules/**
           if-no-files-found: warn
           retention-days: 14
 
-      - name: Upload blob reports
+      - name: Upload coverage shard reports
         if: ${{ inputs.coverage && strategy.job-total > 1 }}
         uses: actions/upload-artifact@v6
         with:
           name: coverage-shard-${{ matrix.shard }}
           path: |
-            apps/*/.vitest/blob/
-            packages/*/.vitest/blob/
+            **/.vitest/blob/*.json
+            **/coverage/shards/*/coverage-final.json
+            !**/node_modules/**
           include-hidden-files: true
           if-no-files-found: warn
           retention-days: 14
