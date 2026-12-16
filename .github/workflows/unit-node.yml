@@ -1,4 +1,4 @@
-name: Node Quality
+name: Node Unit Tests
 
 on:
   workflow_call:
@@ -10,15 +10,6 @@ on:
       node-version:
         type: string
         default: "22"
-      lint:
-        type: boolean
-        default: true
-      typecheck:
-        type: boolean
-        default: true
-      unit:
-        type: boolean
-        default: true
       test-framework:
         description: Test framework (vitest or jest)
         type: string
@@ -30,65 +21,16 @@ on:
       coverage:
         type: boolean
         default: false
+      coverage-projects:
+        description: Projects requiring coverage merge (JSON array)
+        type: string
+        required: true
 
 permissions:
   contents: read
 
 jobs:
-  lint:
-    if: ${{ inputs.lint }}
-    runs-on: ${{ inputs.runner }}
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-
-      - name: Set up Node.js
-        id: setup
-        uses: ./.github/actions/setup-node
-        with:
-          node-version: ${{ inputs.node-version }}
-
-      - name: Run linter
-        env:
-          PACKAGE_MANAGER: ${{ steps.setup.outputs.package-manager }}
-        run: |
-          set -euo pipefail
-          if [ "$PACKAGE_MANAGER" = "npm" ]; then
-            npm exec --no -- turbo run lint --affected
-          else
-            "$PACKAGE_MANAGER" exec turbo run lint --affected
-          fi
-
-  typecheck:
-    if: ${{ inputs.typecheck }}
-    runs-on: ${{ inputs.runner }}
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-
-      - name: Set up Node.js
-        id: setup
-        uses: ./.github/actions/setup-node
-        with:
-          node-version: ${{ inputs.node-version }}
-
-      - name: Run type checks
-        env:
-          PACKAGE_MANAGER: ${{ steps.setup.outputs.package-manager }}
-        run: |
-          set -euo pipefail
-          if [ "$PACKAGE_MANAGER" = "npm" ]; then
-            npm exec --no -- turbo run typecheck --affected
-          else
-            "$PACKAGE_MANAGER" exec turbo run typecheck --affected
-          fi
-
   unit:
-    if: ${{ inputs.unit }}
     runs-on: ${{ inputs.runner }}
     strategy:
       fail-fast: false
@@ -166,4 +108,89 @@ jobs:
             !**/node_modules/**
           include-hidden-files: true
           if-no-files-found: warn
+          retention-days: 14
+
+  coverage-merge:
+    needs: unit
+    if: ${{ inputs.coverage && fromJSON(inputs.shards)[1] != null && inputs.coverage-projects != '[]' }}
+    runs-on: ${{ inputs.runner }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js
+        id: setup
+        uses: ./.github/actions/setup-node
+        with:
+          node-version: ${{ inputs.node-version }}
+
+      - name: Download coverage shard reports
+        uses: actions/download-artifact@v7
+        with:
+          pattern: coverage-shard-*
+          path: .
+          merge-multiple: true
+
+      - name: Merge coverage reports
+        env:
+          PACKAGE_MANAGER: ${{ steps.setup.outputs.package-manager }}
+          TEST_FRAMEWORK: ${{ inputs.test-framework }}
+          PROJECTS: ${{ inputs.coverage-projects }}
+          SHARDS: ${{ inputs.shards }}
+        run: |
+          set -euo pipefail
+
+          echo "$PROJECTS" | jq -r '.[].path' | while IFS= read -r PROJECT; do
+            echo "Merging coverage for $PROJECT"
+
+            (
+              cd "$PROJECT"
+
+              if [ "$TEST_FRAMEWORK" = "vitest" ]; then
+                for SHARD in $(echo "$SHARDS" | jq -r '.[]'); do
+                  test -s ".vitest/blob/blob-${SHARD}.json"
+                done
+
+                if [ "$PACKAGE_MANAGER" = "npm" ]; then
+                  npm exec --no -- vitest --merge-reports=.vitest/blob --coverage --coverage.reporter=lcov
+                else
+                  "$PACKAGE_MANAGER" exec vitest --merge-reports=.vitest/blob --coverage --coverage.reporter=lcov
+                fi
+
+              elif [ "$TEST_FRAMEWORK" = "jest" ]; then
+                TEMP_DIR=$(mktemp -d)
+
+                for SHARD in $(echo "$SHARDS" | jq -r '.[]'); do
+                  cp "coverage/shards/${SHARD}/coverage-final.json" "$TEMP_DIR/shard-${SHARD}.json"
+                done
+
+                if [ "$PACKAGE_MANAGER" = "npm" ]; then
+                  npm exec --no -- nyc report \
+                    --temp-dir "$TEMP_DIR" \
+                    --report-dir coverage \
+                    --reporter=lcov \
+                    --exclude-after-remap=false
+                else
+                  "$PACKAGE_MANAGER" exec nyc report \
+                    --temp-dir "$TEMP_DIR" \
+                    --report-dir coverage \
+                    --reporter=lcov \
+                    --exclude-after-remap=false
+                fi
+
+                rm -rf "$TEMP_DIR"
+              fi
+
+              test -s coverage/lcov.info
+            )
+          done
+
+      - name: Upload coverage reports
+        uses: actions/upload-artifact@v6
+        with:
+          name: coverage
+          path: |
+            **/coverage/lcov.info
+            !**/node_modules/**
+          if-no-files-found: error
           retention-days: 14

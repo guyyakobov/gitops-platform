@@ -1,0 +1,65 @@
+detect-affected:
+  runs-on: ${{ inputs.runner }}
+  outputs:
+    projects: ${{ steps.projects.outputs.projects }}
+    coverage-projects: ${{ steps.coverage.outputs.projects || '[]' }}
+    deployable-projects: ${{ steps.deployable.outputs.projects }}
+  steps:
+    - name: Checkout code
+      uses: actions/checkout@v6
+      with:
+        fetch-depth: 0
+
+    - name: Set up Node.js
+      id: setup
+      uses: ./.github/actions/setup-node
+      with:
+        node-version: ${{ inputs.node-version }}
+
+    - name: Detect affected projects
+      id: projects
+      env:
+        PACKAGE_MANAGER: ${{ steps.setup.outputs.package-manager }}
+      run: |
+        set -euo pipefail
+        if [ "$PACKAGE_MANAGER" = "npm" ]; then
+          RESULT=$(npm exec -- turbo ls --affected --output=json)
+        else
+          RESULT=$("$PACKAGE_MANAGER" exec turbo ls --affected --output=json)
+        fi
+        echo "projects=$(echo "$RESULT" | jq -c '.packages.items')" >> "$GITHUB_OUTPUT"
+
+    - name: Detect coverage projects
+      id: coverage
+      if: ${{ inputs.unit && inputs.coverage }}
+      env:
+        PACKAGE_MANAGER: ${{ steps.setup.outputs.package-manager }}
+      run: |
+        set -euo pipefail
+        if [ "$PACKAGE_MANAGER" = "npm" ]; then
+          RESULT=$(npm exec -- turbo run test:coverage --affected --dry=json)
+        else
+          RESULT=$("$PACKAGE_MANAGER" exec turbo run test:coverage --affected --dry=json)
+        fi
+
+        PROJECTS=$(echo "$RESULT" | jq -c '[.tasks[]
+          | select(.task == "test:coverage" and .command != "<NONEXISTENT>")
+          | {name: .package, path: .directory}]')
+
+        echo "projects=$PROJECTS" >> "$GITHUB_OUTPUT"
+
+    - name: Detect deployable projects
+      id: deployable
+      env:
+        PROJECTS: ${{ steps.projects.outputs.projects }}
+      run: |
+        set -euo pipefail
+        DEPLOYABLE_PROJECTS=$(echo "$PROJECTS" | jq -c '.[]' |
+          while IFS= read -r PROJECT; do
+            PROJECT_PATH=$(echo "$PROJECT" | jq -r '.path')
+            if [ -f "$PROJECT_PATH/Dockerfile" ]; then
+              echo "$PROJECT"
+            fi
+          done | jq -sc '.')
+
+        echo "projects=$DEPLOYABLE_PROJECTS" >> "$GITHUB_OUTPUT"

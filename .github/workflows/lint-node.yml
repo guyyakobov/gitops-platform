@@ -1,0 +1,74 @@
+name: Node Static Checks
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: Runner label
+        type: string
+        default: ubuntu-latest
+      node-version:
+        type: string
+        default: "22"
+      lint:
+        type: boolean
+        default: true
+      typecheck:
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    if: ${{ inputs.lint }}
+    runs-on: ${{ inputs.runner }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        id: setup
+        uses: ./.github/actions/setup-node
+        with:
+          node-version: ${{ inputs.node-version }}
+
+      - name: Run linter
+        env:
+          PACKAGE_MANAGER: ${{ steps.setup.outputs.package-manager }}
+        run: |
+          set -euo pipefail
+          if [ "$PACKAGE_MANAGER" = "npm" ]; then
+            npm exec --no -- turbo run lint --affected
+          else
+            "$PACKAGE_MANAGER" exec turbo run lint --affected
+          fi
+
+  typecheck:
+    if: ${{ inputs.typecheck }}
+    runs-on: ${{ inputs.runner }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        id: setup
+        uses: ./.github/actions/setup-node
+        with:
+          node-version: ${{ inputs.node-version }}
+
+      - name: Run type checks
+        env:
+          PACKAGE_MANAGER: ${{ steps.setup.outputs.package-manager }}
+        run: |
+          set -euo pipefail
+          if [ "$PACKAGE_MANAGER" = "npm" ]; then
+            npm exec --no -- turbo run typecheck --affected
+          else
+            "$PACKAGE_MANAGER" exec turbo run typecheck --affected
+          fi

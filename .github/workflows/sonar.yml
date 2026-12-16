@@ -3,10 +3,12 @@ name: SonarQube
 on:
   workflow_call:
     inputs:
-      project-path:
+      runner:
+        description: Runner label
         type: string
-        required: true
-      project-key:
+        default: ubuntu-latest
+      projects:
+        description: Projects requiring analysis (JSON array)
         type: string
         required: true
       coverage:
@@ -19,7 +21,12 @@ permissions:
 
 jobs:
   sonar:
-    runs-on: ubuntu-latest
+    if: ${{ inputs.projects != '[]' }}
+    runs-on: ${{ inputs.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        project: ${{ fromJSON(inputs.projects) }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -28,19 +35,22 @@ jobs:
 
       - name: Download coverage reports
         if: ${{ inputs.coverage }}
-        uses: actions/download-artifact@v6
+        uses: actions/download-artifact@v7
         with:
           name: coverage
           path: .
 
       - name: Authenticate to SonarQube
+        id: auth
         uses: SonarSource/sonarqube-auth-action@v1
         with:
-          project-key: ${{ inputs.project-key }}
+          project-key: ${{ matrix.project.name }}
 
       - name: SonarQube scan
         uses: SonarSource/sonarqube-scan-action@v8
         with:
-          projectBaseDir: ${{ inputs.project-path }}
+          projectBaseDir: ${{ matrix.project.path }}
           args: >
+            -Dsonar.organization=${{ steps.auth.outputs.organization }}
+            -Dsonar.projectKey=${{ steps.auth.outputs.project-key }}
             -Dsonar.qualitygate.wait=true
