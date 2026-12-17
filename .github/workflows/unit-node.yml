@@ -28,6 +28,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write
 
 jobs:
   unit:
@@ -47,6 +48,11 @@ jobs:
         uses: ./.github/actions/setup-node
         with:
           node-version: ${{ inputs.node-version }}
+
+      - name: Set up Turborepo remote cache
+        uses: vercel/setup-turborepo-remote-cache-action@v1.1.0
+        with:
+          team: ${{ vars.TURBO_TEAM }}
 
       - name: Run unit tests
         env:
@@ -114,6 +120,8 @@ jobs:
     needs: unit
     if: ${{ inputs.coverage && fromJSON(inputs.shards)[1] != null && inputs.coverage-projects != '[]' }}
     runs-on: ${{ inputs.runner }}
+    permissions:
+      contents: read
     steps:
       - name: Checkout code
         uses: actions/checkout@v6

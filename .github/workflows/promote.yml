@@ -1,72 +1,114 @@
+name: Promote image
+
 on:
   workflow_call:
     inputs:
+      runner:
+        description: Runner label
+        type: string
+        default: ubuntu-latest
       app:
-        required: true
         type: string
+        required: true
       environment:
-        required: true
         type: string
-  
+        required: true
+      image-tag:
+        type: string
+        required: true
+
+permissions:
+  contents: write
+  id-token: write
+
 jobs:
   promote:
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     environment: ${{ inputs.environment }}
-    permissions:
-      contents: 'write'
-      id-token: 'write'
-    defaults:
-      run:
-        working-directory: helm/charts/${{ inputs.app }}
+    concurrency:
+      group: promote-${{ inputs.app }}-${{ inputs.environment }}
+      cancel-in-progress: false
+      queue: max
+    env:
+      APP: ${{ inputs.app }}
+      ENVIRONMENT: ${{ inputs.environment }}
+      IMAGE_TAG: ${{ inputs.image-tag }}
+      TARGET_BRANCH: ${{ github.event.repository.default_branch }}
+      VALUES_FILE: helm/charts/${{ inputs.app }}/values-${{ inputs.environment }}.yaml
+
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
-        
-      - name: Set short SHA
-        run: |
-          SHA="${{ github.event.pull_request.head.sha }}"
-          echo "SHORT_SHA=${SHA::7}" >> "$GITHUB_ENV"
-          
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@v5
         with:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
-          aws-region: ${{ vars.AWS_ECR_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
 
-      - name: promote image to ${{ inputs.environment }} in the registry
+      - name: Update Helm image tag
+        uses: mikefarah/yq@v4
+        with:
+          cmd: |
+            yq -i '.image.tag = strenv(IMAGE_TAG)' "$VALUES_FILE"
+
+      - name: Promote image
         run: |
+          set -euo pipefail
+
           MANIFEST=$(aws ecr batch-get-image \
-            --repository-name "${{ inputs.app }}" \
-            --image-ids imageTag=$SHORT_SHA \
-            --query 'images[0].imageManifest' \
-            --output text)
-          aws ecr put-image \
-            --repository-name "${{ inputs.app }}" \
-            --image-tag "${{inputs.environment}}" \
-            --image-manifest "$MANIFEST"
-          if [[ "${{inputs.environment}}" == "prod" ]]; then
-            aws ecr put-image \
-              --repository-name "${{ inputs.app }}" \
-              --image-tag "${{inputs.environment}}-$SHORT_SHA" \
-              --image-manifest "$MANIFEST"
-          fi  
+            --repository-name "$APP" \
+            --image-ids imageTag="$IMAGE_TAG" \
+            --output json | jq -er '.images[0].imageManifest')
+
+          TAGS=("$ENVIRONMENT")
+
+          if [ "$ENVIRONMENT" = "prod" ]; then
+            TAGS=("prod-$IMAGE_TAG" "$ENVIRONMENT")
+          fi
+
+          for TAG in "${TAGS[@]}"; do
+            if OUTPUT=$(aws ecr put-image \
+              --repository-name "$APP" \
+              --image-tag "$TAG" \
+              --image-manifest "$MANIFEST" 2>&1); then
+              echo "Successfully promoted image to $TAG"
+            elif [[ "$OUTPUT" == *"(ImageAlreadyExistsException)"* ]]; then
+              echo "Tag $TAG is already up to date"
+            else
+              echo "$OUTPUT" >&2
+              exit 1
+            fi
+          done
 
       - name: Configure Git
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-      - name: Update Helm image tag
-        uses: mikefarah/yq@v4
-        with:
-          cmd: |
-            cd helm/charts/${{ inputs.app }}
-            yq -i '.image.tag = env(SHORT_SHA)' values-${{ inputs.environment }}.yaml
-
       - name: Commit and push changes
         run: |
-          git fetch origin "${{ github.event.pull_request.base.ref }}"
-          git checkout "${{ github.event.pull_request.base.ref }}"
-          git add values-${{ inputs.environment }}.yaml
-          git commit -m "Update image tag to $SHORT_SHA for ${{ inputs.environment }}"
-          git push
+          set -euo pipefail
+
+          if git diff --quiet -- "$VALUES_FILE"; then
+            echo "Helm values already up to date"
+            exit 0
+          fi
+
+          git add -- "$VALUES_FILE"
+          git commit -m "Promote $APP:$IMAGE_TAG to $ENVIRONMENT"
+
+          for ATTEMPT in 1 2 3; do
+            if git push origin "$TARGET_BRANCH"; then
+              exit 0
+            fi
+
+            if [ "$ATTEMPT" -lt 3 ]; then
+              git pull --rebase origin "$TARGET_BRANCH"
+            fi
+          done
+
+          echo "Failed to push Helm changes"
+          exit 1

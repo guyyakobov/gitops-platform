@@ -23,6 +23,11 @@ on:
         type: string
         default: ""
 
+    outputs:
+      image-tag:
+        description: Tag of the built image
+        value: ${{ jobs.build.outputs.image-tag }}
+
 permissions:
   contents: read
   id-token: write
@@ -30,6 +35,12 @@ permissions:
 jobs:
   build:
     runs-on: ${{ inputs.runner }}
+    env:
+      EVENT_NAME: ${{ github.event_name }}
+      REF_NAME: ${{ github.ref_name }}
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+    outputs:
+      image-tag: ${{ steps.image.outputs.tag }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -56,15 +67,13 @@ jobs:
           set -euo pipefail
           SHORT_SHA="${SHA::7}"
           echo "repository=$REPOSITORY" >> "$GITHUB_OUTPUT"
+          echo "tag=$SHORT_SHA" >> "$GITHUB_OUTPUT"
           echo "ref=${REPOSITORY}:${SHORT_SHA}" >> "$GITHUB_OUTPUT"
 
       - name: Configure build cache
         id: cache
         env:
           REPOSITORY: ${{ steps.image.outputs.repository }}
-          EVENT_NAME: ${{ github.event_name }}
-          REF: ${{ github.ref }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           PR_CACHE: ${{ inputs.pr-cache }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
@@ -77,7 +86,7 @@ jobs:
             echo "type=registry,ref=${REPOSITORY}:cache-main"
             echo "EOF"
 
-            if [ "$EVENT_NAME" = "push" ] && [ "$REF" = "refs/heads/$DEFAULT_BRANCH" ]; then
+            if [ "$EVENT_NAME" = "push" ] && [ "$REF_NAME" = "$DEFAULT_BRANCH" ]; then
               echo "cache-to=type=registry,ref=${REPOSITORY}:cache-main,mode=max"
             elif [ "$EVENT_NAME" = "pull_request" ] && [ "$PR_CACHE" = "true" ]; then
               echo "cache-to=type=registry,ref=${REPOSITORY}:cache-pr-${PR_NUMBER},mode=max"
@@ -107,6 +116,7 @@ jobs:
           severity: HIGH,CRITICAL
 
       - name: Push image
+        if: ${{ env.EVENT_NAME == 'push' && env.REF_NAME == env.DEFAULT_BRANCH }}
         env:
           IMAGE: ${{ steps.image.outputs.ref }}
         run: docker push "$IMAGE"
