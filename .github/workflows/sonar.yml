@@ -7,13 +7,10 @@ on:
         description: Runner label
         type: string
         default: ubuntu-latest
-      projects:
-        description: Projects requiring analysis (JSON array)
+      project-path:
+        description: Project directory relative to the repository root
         type: string
         required: true
-      coverage:
-        type: boolean
-        default: true
 
 permissions:
   contents: read
@@ -21,36 +18,38 @@ permissions:
 
 jobs:
   sonar:
-    if: ${{ inputs.projects != '[]' }}
     runs-on: ${{ inputs.runner }}
-    strategy:
-      fail-fast: false
-      matrix:
-        project: ${{ fromJSON(inputs.projects) }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
+      - name: Read SonarQube project key
+        id: project
+        env:
+          PROJECT_PATH: ${{ inputs.project-path }}
+        run: |
+          set -euo pipefail
+
+          PROJECT_KEY=$(sed -n 's/^[[:space:]]*sonar\.projectKey[[:space:]]*=[[:space:]]*//p' "$PROJECT_PATH/sonar-project.properties" | sed 's/[[:space:]]*$//')
+
+          echo "key=$PROJECT_KEY" >> "$GITHUB_OUTPUT"
+
       - name: Download coverage reports
-        if: ${{ inputs.coverage }}
         uses: actions/download-artifact@v7
         with:
-          name: coverage
+          pattern: coverage
           path: .
+          merge-multiple: true
 
       - name: Authenticate to SonarQube
-        id: auth
         uses: SonarSource/sonarqube-auth-action@v1
         with:
-          project-key: ${{ matrix.project.name }}
+          project-key: ${{ steps.project.outputs.key }}
 
       - name: SonarQube scan
         uses: SonarSource/sonarqube-scan-action@v8
         with:
-          projectBaseDir: ${{ matrix.project.path }}
-          args: >
-            -Dsonar.organization=${{ steps.auth.outputs.organization }}
-            -Dsonar.projectKey=${{ steps.auth.outputs.project-key }}
-            -Dsonar.qualitygate.wait=true
+          projectBaseDir: ${{ inputs.project-path }}
+          args: -Dsonar.qualitygate.wait=true

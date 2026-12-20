@@ -18,15 +18,10 @@ on:
       pr-cache:
         description: Enable dedicated build cache for pull requests
         type: boolean
-        default: true
+        default: false
       build-args:
         type: string
         default: ""
-
-    outputs:
-      image-tag:
-        description: Tag of the built image
-        value: ${{ jobs.build.outputs.image-tag }}
 
 permissions:
   contents: read
@@ -39,8 +34,6 @@ jobs:
       EVENT_NAME: ${{ github.event_name }}
       REF_NAME: ${{ github.ref_name }}
       DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-    outputs:
-      image-tag: ${{ steps.image.outputs.tag }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -48,8 +41,8 @@ jobs:
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v5
         with:
-          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
-          aws-region: ${{ vars.AWS_REGION }}
+          role-to-assume: ${{ vars.AWS_ECR_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_ECR_REGION }}
 
       - name: Login to Amazon ECR
         id: ecr
@@ -65,10 +58,9 @@ jobs:
           SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          SHORT_SHA="${SHA::7}"
           echo "repository=$REPOSITORY" >> "$GITHUB_OUTPUT"
-          echo "tag=$SHORT_SHA" >> "$GITHUB_OUTPUT"
-          echo "ref=${REPOSITORY}:${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "tag=$SHA" >> "$GITHUB_OUTPUT"
+          echo "ref=${REPOSITORY}:${SHA}" >> "$GITHUB_OUTPUT"
 
       - name: Configure build cache
         id: cache

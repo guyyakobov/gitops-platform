@@ -1,0 +1,46 @@
+name: CD
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: Runner label
+        type: string
+        default: ubuntu-latest
+      app:
+        type: string
+        required: true
+      image-tag:
+        type: string
+        required: true
+
+permissions:
+  contents: write
+  id-token: write
+
+jobs:
+  dev:
+    uses: ./.github/workflows/deploy.yml
+    with:
+      runner: ${{ inputs.runner }}
+      app: ${{ inputs.app }}
+      environment: dev
+      image-tag: ${{ inputs.image-tag }}
+
+  staging:
+    needs: dev
+    uses: ./.github/workflows/deploy.yml
+    with:
+      runner: ${{ inputs.runner }}
+      app: ${{ inputs.app }}
+      environment: staging
+      image-tag: ${{ inputs.image-tag }}
+
+  prod:
+    needs: staging
+    uses: ./.github/workflows/deploy.yml
+    with:
+      runner: ${{ inputs.runner }}
+      app: ${{ inputs.app }}
+      environment: prod
+      image-tag: ${{ inputs.image-tag }}

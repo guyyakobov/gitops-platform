@@ -1,0 +1,123 @@
+name: Node CI
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        type: string
+        default: ubuntu-latest
+      unit-runner:
+        type: string
+        default: ""
+      integration-runner:
+        type: string
+        default: ""
+      build-runner:
+        type: string
+        default: ""
+      node-version:
+        type: string
+        default: "24"
+      lint:
+        type: boolean
+        default: true
+      typecheck:
+        type: boolean
+        default: true
+      test-framework:
+        type: string
+        default: vitest
+      unit-shards:
+        type: string
+        default: '[1]'
+      integration-shards:
+        type: string
+        default: '[1]'
+      build-context:
+        type: string
+        default: "."
+      build-pr-cache:
+        type: boolean
+        default: false
+      build-args:
+        type: string
+        default: ""
+
+    outputs:
+      deployable-projects:
+        description: Affected deployable projects
+        value: ${{ jobs.detect.outputs.deployable-projects }}
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  detect:
+    uses: ./.github/workflows/detect-node.yml
+    with:
+      runner: ${{ inputs.runner }}
+      node-version: ${{ inputs.node-version }}
+
+  static:
+    if: ${{ inputs.lint || inputs.typecheck }}
+    uses: ./.github/workflows/static-node.yml
+    with:
+      runner: ${{ inputs.runner }}
+      node-version: ${{ inputs.node-version }}
+      lint: ${{ inputs.lint }}
+      typecheck: ${{ inputs.typecheck }}
+
+  unit:
+    uses: ./.github/workflows/unit-node.yml
+    with:
+      runner: ${{ inputs.unit-runner || inputs.runner }}
+      node-version: ${{ inputs.node-version }}
+      test-framework: ${{ inputs.test-framework }}
+      shards: ${{ inputs.unit-shards }}
+
+  integration:
+    needs: [static, unit]
+    if: ${{ !failure() && !cancelled() }}
+    uses: ./.github/workflows/integration-node.yml
+    with:
+      runner: ${{ inputs.integration-runner || inputs.runner }}
+      node-version: ${{ inputs.node-version }}
+      shards: ${{ inputs.integration-shards }}
+
+  sonar:
+    needs: [detect, unit]
+    if: ${{ needs.detect.outputs.sonar-projects != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        project: ${{ fromJSON(needs.detect.outputs.sonar-projects) }}
+    uses: ./.github/workflows/sonar.yml
+    with:
+      runner: ${{ inputs.runner }}
+      project-path: ${{ matrix.project.path }}
+
+  build:
+    needs: [detect, integration, sonar]
+    if: |
+      !failure() &&
+      !cancelled() &&
+      needs.detect.outputs.deployable-projects != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        project: ${{ fromJSON(needs.detect.outputs.deployable-projects) }}
+    uses: ./.github/workflows/build.yml
+    with:
+      runner: ${{ inputs.build-runner || inputs.runner }}
+      app: ${{ matrix.project.app }}
+      context: ${{ inputs.build-context }}
+      dockerfile: ${{ matrix.project.path }}/Dockerfile
+      pr-cache: ${{ inputs.build-pr-cache }}
+      build-args: |
+        PACKAGE_NAME=${{ matrix.project.name }}
+        ${{ inputs.build-args }}

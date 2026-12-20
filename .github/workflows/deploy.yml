@@ -1,0 +1,40 @@
+name: Deploy
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: Runner label
+        type: string
+        default: ubuntu-latest
+      app:
+        type: string
+        required: true
+      environment:
+        type: string
+        required: true
+      image-tag:
+        type: string
+        required: true
+
+permissions:
+  contents: write
+  id-token: write
+
+concurrency:
+  group: deploy-${{ inputs.app }}-${{ inputs.environment }}
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  promote:
+    uses: ./.github/workflows/promote.yml
+    with:
+      runner: ${{ inputs.runner }}
+      app: ${{ inputs.app }}
+      environment: ${{ inputs.environment }}
+      image-tag: ${{ inputs.image-tag }}
+
+  # smoke:
+  #   needs: [promote]
+  #   uses: ./.github/workflows/smoke.yml

@@ -1,0 +1,35 @@
+name: Node CI/CD
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    permissions:
+      contents: read
+      id-token: write
+    uses: guyyakobov/gitops-platform/.github/workflows/ci-node.yml@main
+    with:
+      unit-shards: '[1, 2, 3]'
+      build-pr-cache: true
+
+  cd:
+    needs: ci
+    if: ${{ github.event_name == 'push' && needs.ci.outputs.deployable-projects != '[]' }}
+    permissions:
+      contents: write
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        project: ${{ fromJSON(needs.ci.outputs.deployable-projects) }}
+    uses: guyyakobov/gitops-platform/.github/workflows/cd.yml@main
+    with:
+      app: ${{ matrix.project.app }}
+      image-tag: ${{ github.sha }}

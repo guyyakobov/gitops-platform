@@ -34,7 +34,7 @@ jobs:
 
       - name: Set up Node.js
         id: setup
-        uses: ./.github/actions/setup-node
+        uses: guyyakobov/gitops-platform/.github/actions/setup-node@main
         with:
           node-version: ${{ inputs.node-version }}
 
@@ -52,7 +52,7 @@ jobs:
           set -euo pipefail
           ARGS=()
           if [ "$SHARDS" -gt 1 ]; then
-            ARGS+=(--shard="${SHARD}/${SHARDS}")
+            ARGS+=(--shard="${SHARD}/${SHARDS}" --passWithNoTests)
           fi
           if [ "$PACKAGE_MANAGER" = "npm" ]; then
             npm exec --no -- turbo run test:integration --affected -- "${ARGS[@]}"

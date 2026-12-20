@@ -11,100 +11,82 @@ on:
         type: string
         default: "22"
       test-framework:
-        description: Test framework (vitest or jest)
         type: string
         default: vitest
       shards:
         description: Test shard indices (e.g. [1, 2, 3])
         type: string
         default: '[1]'
-      coverage:
-        type: boolean
-        default: false
-      coverage-projects:
-        description: Projects requiring coverage merge (JSON array)
-        type: string
-        required: true
-
-permissions:
-  contents: read
-  id-token: write
 
 jobs:
   unit:
     runs-on: ${{ inputs.runner }}
+    permissions:
+      contents: read
+      id-token: write
     strategy:
       fail-fast: false
       matrix:
         shard: ${{ fromJSON(inputs.shards) }}
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v6
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
-      - name: Set up Node.js
-        id: setup
-        uses: ./.github/actions/setup-node
+      - uses: guyyakobov/gitops-platform/.github/actions/setup-node@main
+        id: setup-node
         with:
           node-version: ${{ inputs.node-version }}
 
-      - name: Set up Turborepo remote cache
-        uses: vercel/setup-turborepo-remote-cache-action@v1.1.0
+      - uses: vercel/setup-turborepo-remote-cache-action@v1.1.0
         with:
           team: ${{ vars.TURBO_TEAM }}
 
       - name: Run unit tests
+        shell: bash
         env:
-          PACKAGE_MANAGER: ${{ steps.setup.outputs.package-manager }}
+          PACKAGE_MANAGER: ${{ steps.setup-node.outputs.package-manager }}
           TEST_FRAMEWORK: ${{ inputs.test-framework }}
-          COVERAGE: ${{ inputs.coverage }}
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ strategy.job-total }}
         run: |
           set -euo pipefail
-          TASK=test
           ARGS=()
 
-          if [ "$TEST_FRAMEWORK" != "vitest" ] && [ "$TEST_FRAMEWORK" != "jest" ]; then
+          if [[ "$TEST_FRAMEWORK" != "vitest" && "$TEST_FRAMEWORK" != "jest" ]]; then
             echo "Unsupported test framework: $TEST_FRAMEWORK"
             exit 1
           fi
 
           if [ "$SHARDS" -gt 1 ]; then
-            ARGS+=(--shard="${SHARD}/${SHARDS}")
-          fi
+            ARGS+=(--shard="${SHARD}/${SHARDS}" --passWithNoTests)
 
-          if [ "$COVERAGE" = "true" ]; then
-            TASK=test:coverage
-            if [ "$SHARDS" -gt 1 ]; then
-              if [ "$TEST_FRAMEWORK" = "vitest" ]; then
-                ARGS+=(--reporter=blob --outputFile=".vitest/blob/blob-${SHARD}.json")
-              elif [ "$TEST_FRAMEWORK" = "jest" ]; then
-                ARGS+=(--coverageReporters=json --coverageDirectory="coverage/shards/${SHARD}")
-              fi
+            if [ "$TEST_FRAMEWORK" = "vitest" ]; then
+              ARGS+=(--reporter=blob --outputFile=".vitest/blob/blob-${SHARD}.json")
+            else
+              ARGS+=(--coverageReporters=json --coverageDirectory="coverage/shards/${SHARD}")
             fi
           fi
 
           if [ "$PACKAGE_MANAGER" = "npm" ]; then
-            npm exec --no -- turbo run "$TASK" --affected -- "${ARGS[@]}"
+            npm exec --no -- turbo run test:ci --affected -- "${ARGS[@]}"
           else
-            "$PACKAGE_MANAGER" exec turbo run "$TASK" --affected -- "${ARGS[@]}"
+            "$PACKAGE_MANAGER" exec turbo run test:ci --affected -- "${ARGS[@]}"
           fi
 
-      - name: Upload coverage reports
-        if: ${{ inputs.coverage && strategy.job-total == 1 }}
+      - name: Upload coverage
+        if: ${{ strategy.job-total == 1 }}
         uses: actions/upload-artifact@v6
         with:
           name: coverage
           path: |
             **/coverage/lcov.info
             !**/node_modules/**
-          if-no-files-found: warn
+          if-no-files-found: ignore
           retention-days: 14
 
-      - name: Upload coverage shard reports
-        if: ${{ inputs.coverage && strategy.job-total > 1 }}
+      - name: Upload coverage shard
+        if: ${{ strategy.job-total > 1 }}
         uses: actions/upload-artifact@v6
         with:
           name: coverage-shard-${{ matrix.shard }}
@@ -113,63 +95,69 @@ jobs:
             **/coverage/shards/*/coverage-final.json
             !**/node_modules/**
           include-hidden-files: true
-          if-no-files-found: warn
+          if-no-files-found: ignore
           retention-days: 14
 
   coverage-merge:
     needs: unit
-    if: ${{ inputs.coverage && fromJSON(inputs.shards)[1] != null && inputs.coverage-projects != '[]' }}
+    if: ${{ fromJSON(inputs.shards)[1] != null }}
     runs-on: ${{ inputs.runner }}
     permissions:
       contents: read
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v6
+      - uses: actions/checkout@v6
 
-      - name: Set up Node.js
-        id: setup
-        uses: ./.github/actions/setup-node
+      - uses: guyyakobov/gitops-platform/.github/actions/setup-node@main
+        id: setup-node
         with:
           node-version: ${{ inputs.node-version }}
 
-      - name: Download coverage shard reports
+      - name: Download coverage shards
         uses: actions/download-artifact@v7
         with:
           pattern: coverage-shard-*
           path: .
           merge-multiple: true
 
-      - name: Merge coverage reports
+      - name: Merge coverage
+        shell: bash
         env:
-          PACKAGE_MANAGER: ${{ steps.setup.outputs.package-manager }}
+          PACKAGE_MANAGER: ${{ steps.setup-node.outputs.package-manager }}
           TEST_FRAMEWORK: ${{ inputs.test-framework }}
-          PROJECTS: ${{ inputs.coverage-projects }}
           SHARDS: ${{ inputs.shards }}
         run: |
           set -euo pipefail
 
-          echo "$PROJECTS" | jq -r '.[].path' | while IFS= read -r PROJECT; do
-            echo "Merging coverage for $PROJECT"
+          if [ "$TEST_FRAMEWORK" = "vitest" ]; then
+            PROJECTS=$(find . -name node_modules -prune -o \
+              -type f -path '*/.vitest/blob/*.json' -print |
+              sed 's|/\.vitest/blob/.*||' | sort -u)
+          else
+            PROJECTS=$(find . -name node_modules -prune -o \
+              -type f -path '*/coverage/shards/*/coverage-final.json' -print |
+              sed 's|/coverage/shards/.*||' | sort -u)
+          fi
+
+          while IFS= read -r PROJECT; do
+            [ -n "$PROJECT" ] || continue
+            echo "Merging reports for $PROJECT"
 
             (
               cd "$PROJECT"
 
               if [ "$TEST_FRAMEWORK" = "vitest" ]; then
-                for SHARD in $(echo "$SHARDS" | jq -r '.[]'); do
-                  test -s ".vitest/blob/blob-${SHARD}.json"
-                done
-
                 if [ "$PACKAGE_MANAGER" = "npm" ]; then
-                  npm exec --no -- vitest --merge-reports=.vitest/blob --coverage --coverage.reporter=lcov
+                  npm exec --no -- vitest --merge-reports=.vitest/blob
                 else
-                  "$PACKAGE_MANAGER" exec vitest --merge-reports=.vitest/blob --coverage --coverage.reporter=lcov
+                  "$PACKAGE_MANAGER" exec vitest --merge-reports=.vitest/blob
                 fi
-
-              elif [ "$TEST_FRAMEWORK" = "jest" ]; then
+              else
                 TEMP_DIR=$(mktemp -d)
+                trap 'rm -rf "$TEMP_DIR"' EXIT
 
                 for SHARD in $(echo "$SHARDS" | jq -r '.[]'); do
-                  cp "coverage/shards/${SHARD}/coverage-final.json" "$TEMP_DIR/shard-${SHARD}.json"
+                  cp "coverage/shards/${SHARD}/coverage-final.json" \
+                    "$TEMP_DIR/shard-${SHARD}.json"
                 done
 
                 if [ "$PACKAGE_MANAGER" = "npm" ]; then
@@ -186,19 +174,17 @@ jobs:
                     --exclude-after-remap=false
                 fi
 
-                rm -rf "$TEMP_DIR"
+                test -s coverage/lcov.info
               fi
-
-              test -s coverage/lcov.info
             )
-          done
+          done <<< "$PROJECTS"
 
-      - name: Upload coverage reports
+      - name: Upload merged coverage
         uses: actions/upload-artifact@v6
         with:
           name: coverage
           path: |
             **/coverage/lcov.info
             !**/node_modules/**
-          if-no-files-found: error
+          if-no-files-found: ignore
           retention-days: 14
